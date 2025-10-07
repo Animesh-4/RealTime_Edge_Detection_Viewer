@@ -24,14 +24,22 @@ project("edgedetectionviewer")
 # System.loadLibrary() and pass the name of the library defined here;
 # for GameActivity/NativeActivity derived applications, the same library name must be
 # used in the AndroidManifest.xml file.
-add_library(${CMAKE_PROJECT_NAME} SHARED
-        # List C/C++ source files with relative paths to this CMakeLists.txt.
-        native-lib.cpp)
+# --- OpenCV Integration ---
+# IMPORTANT: UPDATE THIS PATH to where you extracted the OpenCV Android SDK
+set(OpenCV_DIR "C:/Users/aniau/Downloads/OpenCV-android-sdk/sdk/native/jni")
 
-# Specifies libraries CMake should link to your target library. You
-# can link libraries from various origins, such as libraries defined in this
-# build script, prebuilt third-party libraries, or Android system libraries.
-target_link_libraries(${CMAKE_PROJECT_NAME}
-        # List libraries link to the target library
-        android
-        log)
+# This command finds the OpenCV package using the directory set above
+find_package(OpenCV REQUIRED)
+
+# Add our native C++ source file
+add_library(edgedetectionviewer SHARED native-lib.cpp)
+
+# Find and link the Android logging library
+find_library(log-lib log)
+
+# --- Link All Libraries ---
+# We add ${OpenCV_LIBS} to link our code against OpenCV
+target_link_libraries(
+        edgedetectionviewer
+        ${log-lib}
+        ${OpenCV_LIBS} )
