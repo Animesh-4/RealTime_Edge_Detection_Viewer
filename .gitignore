@@ -13,3 +13,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Web viewer specific
+/web-viewer/node_modules
+/web-viewer/dist
