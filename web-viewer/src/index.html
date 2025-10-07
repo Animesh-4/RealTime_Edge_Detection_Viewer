@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edge Detection Viewer</title>
+    <style>
+        body { font-family: sans-serif; background-color: #222; color: #eee; text-align: center; }
+        .frame-container { position: relative; display: inline-block; border: 1px solid #555; }
+        #stats-overlay { position: absolute; bottom: 10px; left: 10px; background-color: rgba(0,0,0,0.6); color: white; padding: 5px; border-radius: 3px; }
+        img { max-width: 90vw; max-height: 80vh; }
+    </style>
+</head>
+<body>
+<h1>Processed Frame Viewer</h1>
+
+<div class="frame-container">
+    <img id="processed-frame" src="" alt="Processed Frame">
+    <div id="stats-overlay"></div>
+</div>
+
+<script src="../dist/main.js"></script>
+</body>
+</html>
