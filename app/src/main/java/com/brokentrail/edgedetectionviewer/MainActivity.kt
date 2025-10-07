@@ -2,14 +2,16 @@ package com.brokentrail.edgedetectionviewer
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.util.Log
-import android.view.TextureView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.util.concurrent.ExecutorService
@@ -17,17 +19,20 @@ import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
 
-
     private lateinit var cameraExecutor: ExecutorService
-    private lateinit var textureView: androidx.camera.view.PreviewView
+    private lateinit var previewView: PreviewView
+    private lateinit var glSurfaceView: GLSurfaceView
+    private lateinit var frameRenderer: ProcessedFrameRenderer
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        Log.d(TAG, "Message from C++: ${NativeLib.stringFromJNI()}")
+        previewView = findViewById(R.id.previewView)
+        glSurfaceView = findViewById(R.id.glSurfaceView)
 
-        textureView = findViewById(R.id.textureView)
+        // Initialize the GL renderer
+        setupGL()
 
         if (allPermissionsGranted()) {
             startCamera()
@@ -40,6 +45,21 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor = Executors.newSingleThreadExecutor()
     }
 
+    private fun setupGL() {
+        glSurfaceView.setEGLContextClientVersion(2)
+        frameRenderer = ProcessedFrameRenderer(this)
+
+        // This line is the key fix. It places our GL surface on top.
+        glSurfaceView.setZOrderOnTop(true)
+
+        // These lines make the GL surface transparent.
+        glSurfaceView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        glSurfaceView.holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
+
+        glSurfaceView.setRenderer(frameRenderer)
+        glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+    }
+
     private fun startCamera() {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(this)
 
@@ -49,62 +69,62 @@ class MainActivity : AppCompatActivity() {
             val preview = Preview.Builder()
                 .build()
                 .also {
-                    it.setSurfaceProvider(textureView.surfaceProvider)
+                    it.setSurfaceProvider(previewView.surfaceProvider)
                 }
 
-            val imageAnalyzer = androidx.camera.core.ImageAnalysis.Builder()
-                .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            val imageAnalyzer = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
                 .also {
-                    it.setAnalyzer(cameraExecutor, { imageProxy ->
-
+                    it.setAnalyzer(cameraExecutor) { imageProxy ->
                         val yPlane = imageProxy.planes[0]
                         val uPlane = imageProxy.planes[1]
                         val vPlane = imageProxy.planes[2]
-
-                        val yBuffer = yPlane.buffer
-                        val uBuffer = uPlane.buffer
-                        val vBuffer = vPlane.buffer
-
-                        val yBytes = ByteArray(yBuffer.remaining())
-                        val uBytes = ByteArray(uBuffer.remaining())
-                        val vBytes = ByteArray(vBuffer.remaining())
-
-                        yBuffer.get(yBytes)
-                        uBuffer.get(uBytes)
-                        vBuffer.get(vBytes)
-
-                        val yuvBytes = arrayOf(yBytes, uBytes, vBytes)
+                        val yuvBytes = arrayOf(
+                            yPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } },
+                            uPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } },
+                            vPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } }
+                        )
                         val yuvStrides = intArrayOf(yPlane.rowStride, uPlane.rowStride, vPlane.rowStride)
-
                         val outputBuffer = ByteArray(imageProxy.width * imageProxy.height)
 
                         NativeLib.processFrame(
-                            yuvBytes,
-                            yuvStrides,
-                            imageProxy.width,
-                            imageProxy.height,
-                            outputBuffer
+                            yuvBytes, yuvStrides, imageProxy.width, imageProxy.height, outputBuffer
                         )
 
+                        // NEW: Update the renderer with the processed data and request a redraw
+                        frameRenderer.updateFrame(outputBuffer, imageProxy.width, imageProxy.height)
+                        glSurfaceView.requestRender()
+                        // --- START OF TEST CODE ---
+//                        // Create a fake buffer filled with white pixels (255)
+//                        val testBuffer = ByteArray(imageProxy.width * imageProxy.height) { 255.toByte() }
+//
+//                        // Send this fake data to our renderer
+//                        frameRenderer.updateFrame(testBuffer, imageProxy.width, imageProxy.height)
+//                        glSurfaceView.requestRender()
+//                        // --- END OF TEST CODE ---
+
                         imageProxy.close()
-                    })
+                    }
                 }
 
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
             try {
                 cameraProvider.unbindAll()
-
                 cameraProvider.bindToLifecycle(
                     this, cameraSelector, preview, imageAnalyzer
                 )
-
             } catch (exc: Exception) {
                 Log.e(TAG, "Use case binding failed", exc)
             }
 
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        cameraExecutor.shutdown()
     }
 
     private fun allPermissionsGranted() = REQUIRED_PERMISSIONS.all {
@@ -125,11 +145,6 @@ class MainActivity : AppCompatActivity() {
                 finish()
             }
         }
-    }
-
-    override fun onDestroy() {
-        super.onDestroy()
-        cameraExecutor.shutdown()
     }
 
     companion object {
