@@ -77,6 +77,7 @@ class MainActivity : AppCompatActivity() {
                 .build()
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
+                        // Get the YUV planes and their strides from the camera image.
                         val yPlane = imageProxy.planes[0]
                         val uPlane = imageProxy.planes[1]
                         val vPlane = imageProxy.planes[2]
@@ -86,24 +87,32 @@ class MainActivity : AppCompatActivity() {
                             vPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } }
                         )
                         val yuvStrides = intArrayOf(yPlane.rowStride, uPlane.rowStride, vPlane.rowStride)
-                        val outputBuffer = ByteArray(imageProxy.width * imageProxy.height)
 
+                        // Get the rotation of the image.
+                        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+
+                        // Calculate the final dimensions after rotation.
+                        val rotatedWidth = if (rotationDegrees == 90 || rotationDegrees == 270) imageProxy.height else imageProxy.width
+                        val rotatedHeight = if (rotationDegrees == 90 || rotationDegrees == 270) imageProxy.width else imageProxy.height
+
+                        // Create the output buffer with the correct rotated size.
+                        val outputBuffer = ByteArray(rotatedWidth * rotatedHeight)
+
+                        // Call our C++ function to process the frame.
                         NativeLib.processFrame(
-                            yuvBytes, yuvStrides, imageProxy.width, imageProxy.height, outputBuffer
+                            yuvBytes,
+                            yuvStrides,
+                            imageProxy.width,
+                            imageProxy.height,
+                            rotationDegrees,
+                            outputBuffer
                         )
 
-                        // NEW: Update the renderer with the processed data and request a redraw
-                        frameRenderer.updateFrame(outputBuffer, imageProxy.width, imageProxy.height)
+                        // Update the OpenGL renderer with the processed data and the correct rotated dimensions.
+                        frameRenderer.updateFrame(outputBuffer, rotatedWidth, rotatedHeight)
                         glSurfaceView.requestRender()
-                        // --- START OF TEST CODE ---
-//                        // Create a fake buffer filled with white pixels (255)
-//                        val testBuffer = ByteArray(imageProxy.width * imageProxy.height) { 255.toByte() }
-//
-//                        // Send this fake data to our renderer
-//                        frameRenderer.updateFrame(testBuffer, imageProxy.width, imageProxy.height)
-//                        glSurfaceView.requestRender()
-//                        // --- END OF TEST CODE ---
 
+                        // IMPORTANT: Close the imageProxy to allow the next frame to be processed.
                         imageProxy.close()
                     }
                 }

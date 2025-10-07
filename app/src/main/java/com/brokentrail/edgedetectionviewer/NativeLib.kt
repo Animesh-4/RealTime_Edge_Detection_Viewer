@@ -5,5 +5,5 @@ object NativeLib {
         System.loadLibrary("edgedetectionviewer")
     }
     external fun stringFromJNI(): String
-    external fun processFrame(yuvBytes: Array<ByteArray>, yuvStrides: IntArray, width: Int, height: Int, output: ByteArray)
+    external fun processFrame(yuvBytes: Array<ByteArray>, yuvStrides: IntArray, width: Int, height: Int, rotationDegrees: Int, output: ByteArray)
 }

@@ -3,6 +3,7 @@ package com.brokentrail.edgedetectionviewer
 import android.content.Context
 import android.opengl.GLES20
 import android.opengl.GLSurfaceView
+import android.opengl.Matrix
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -12,11 +13,10 @@ import javax.microedition.khronos.opengles.GL10
 class ProcessedFrameRenderer(private val context: Context) : GLSurfaceView.Renderer {
 
     private val vertices = floatArrayOf(
-        // X, Y, Z, U, V
         -1.0f, -1.0f, 0.0f, 0.0f, 1.0f,
         1.0f, -1.0f, 0.0f, 1.0f, 1.0f,
-        -1.0f, 1.0f, 0.0f, 0.0f, 0.0f,
-        1.0f, 1.0f, 0.0f, 1.0f, 0.0f
+        -1.0f,  1.0f, 0.0f, 0.0f, 0.0f,
+        1.0f,  1.0f, 0.0f, 1.0f, 0.0f
     )
 
     private val vertexBuffer: FloatBuffer = ByteBuffer.allocateDirect(vertices.size * 4)
@@ -28,6 +28,12 @@ class ProcessedFrameRenderer(private val context: Context) : GLSurfaceView.Rende
     private var frameWidth: Int = 0
     private var frameHeight: Int = 0
     private val lock = Any()
+
+    // --- NEW: Matrices for aspect ratio correction ---
+    private val mvpMatrix = FloatArray(16)
+    private val projectionMatrix = FloatArray(16)
+    private val viewMatrix = FloatArray(16)
+    private var mvpMatrixHandle: Int = 0
 
     init {
         vertexBuffer.position(0)
@@ -53,6 +59,9 @@ class ProcessedFrameRenderer(private val context: Context) : GLSurfaceView.Rende
             GLES20.glLinkProgram(it)
         }
 
+        // --- NEW: Get a handle to the uMVPMatrix in the shader ---
+        mvpMatrixHandle = GLES20.glGetUniformLocation(program, "uMVPMatrix")
+
         // Create texture
         val textures = IntArray(1)
         GLES20.glGenTextures(1, textures, 0)
@@ -64,20 +73,46 @@ class ProcessedFrameRenderer(private val context: Context) : GLSurfaceView.Rende
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
+
+        // --- NEW: Calculate the projection matrix based on aspect ratio ---
+        val ratio: Float = width.toFloat() / height.toFloat()
+        Matrix.setLookAtM(viewMatrix, 0, -2.5f, 0f, -3f, 0f, 0f, 0f, 0f, 1.0f, 0.0f)
+
+        // This projection matrix is applied to object coordinates in onDrawFrame()
+        // We are using an orthographic projection which is suitable for 2D rendering.
+        Matrix.orthoM(projectionMatrix, 0, ratio, -ratio, -1f, 1f, 3f, 7f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        var localFrameData: ByteBuffer? = null
+        var localFrameWidth = 0
+        var localFrameHeight = 0
+
         synchronized(lock) {
-            if (frameData != null && frameWidth > 0 && frameHeight > 0) {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
-                // The Canny output is single-channel (grayscale), so we use GL_LUMINANCE
-                GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, frameWidth, frameHeight, 0, GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, frameData)
+            if (frameData != null) {
+                localFrameData = frameData
+                localFrameWidth = frameWidth
+                localFrameHeight = frameHeight
                 frameData = null // Mark as consumed
             }
         }
 
+        if (localFrameData != null && localFrameWidth > 0 && localFrameHeight > 0) {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_LUMINANCE, localFrameWidth, localFrameHeight, 0,
+                GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, localFrameData
+            )
+        }
+
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glUseProgram(program)
+
+        // --- NEW: Combine the view and projection matrices ---
+        Matrix.multiplyMM(mvpMatrix, 0, projectionMatrix, 0, viewMatrix, 0)
+        // --- NEW: Pass the combined matrix to the shader ---
+        GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
+
 
         val positionHandle = GLES20.glGetAttribLocation(program, "aPosition")
         val texCoordHandle = GLES20.glGetAttribLocation(program, "aTexCoord")
