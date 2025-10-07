@@ -25,6 +25,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
+        Log.d(TAG, "Message from C++: ${NativeLib.stringFromJNI()}")
+
         textureView = findViewById(R.id.textureView)
 
         if (allPermissionsGranted()) {
