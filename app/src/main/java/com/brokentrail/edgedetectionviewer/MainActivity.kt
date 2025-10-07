@@ -23,6 +23,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var glSurfaceView: GLSurfaceView
     private lateinit var frameRenderer: ProcessedFrameRenderer
+    private var frameCount = 0
+    private var lastFpsTimestamp = System.currentTimeMillis()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,6 +79,13 @@ class MainActivity : AppCompatActivity() {
                 .build()
                 .also {
                     it.setAnalyzer(cameraExecutor) { imageProxy ->
+                        val currentTime = System.currentTimeMillis()
+                        frameCount++
+                        if (currentTime - lastFpsTimestamp >= 1000) {
+                            Log.d(TAG, "FPS: $frameCount")
+                            frameCount = 0
+                            lastFpsTimestamp = currentTime
+                        }
                         // Get the YUV planes and their strides from the camera image.
                         val yPlane = imageProxy.planes[0]
                         val uPlane = imageProxy.planes[1]
