@@ -52,13 +52,52 @@ class MainActivity : AppCompatActivity() {
                     it.setSurfaceProvider(textureView.surfaceProvider)
                 }
 
+            val imageAnalyzer = androidx.camera.core.ImageAnalysis.Builder()
+                .setBackpressureStrategy(androidx.camera.core.ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+                .also {
+                    it.setAnalyzer(cameraExecutor, { imageProxy ->
+
+                        val yPlane = imageProxy.planes[0]
+                        val uPlane = imageProxy.planes[1]
+                        val vPlane = imageProxy.planes[2]
+
+                        val yBuffer = yPlane.buffer
+                        val uBuffer = uPlane.buffer
+                        val vBuffer = vPlane.buffer
+
+                        val yBytes = ByteArray(yBuffer.remaining())
+                        val uBytes = ByteArray(uBuffer.remaining())
+                        val vBytes = ByteArray(vBuffer.remaining())
+
+                        yBuffer.get(yBytes)
+                        uBuffer.get(uBytes)
+                        vBuffer.get(vBytes)
+
+                        val yuvBytes = arrayOf(yBytes, uBytes, vBytes)
+                        val yuvStrides = intArrayOf(yPlane.rowStride, uPlane.rowStride, vPlane.rowStride)
+
+                        val outputBuffer = ByteArray(imageProxy.width * imageProxy.height)
+
+                        NativeLib.processFrame(
+                            yuvBytes,
+                            yuvStrides,
+                            imageProxy.width,
+                            imageProxy.height,
+                            outputBuffer
+                        )
+
+                        imageProxy.close()
+                    })
+                }
+
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
             try {
                 cameraProvider.unbindAll()
 
                 cameraProvider.bindToLifecycle(
-                    this, cameraSelector, preview
+                    this, cameraSelector, preview, imageAnalyzer
                 )
 
             } catch (exc: Exception) {
