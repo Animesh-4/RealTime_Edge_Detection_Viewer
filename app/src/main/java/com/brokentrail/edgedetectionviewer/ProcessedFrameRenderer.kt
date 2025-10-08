@@ -76,7 +76,7 @@ class ProcessedFrameRenderer(private val context: Context) : GLSurfaceView.Rende
 
         // --- NEW: Calculate the projection matrix based on aspect ratio ---
         val ratio: Float = width.toFloat() / height.toFloat()
-        Matrix.setLookAtM(viewMatrix, 0, -2.5f, 0f, -3f, 0f, 0f, 0f, 0f, 1.0f, 0.0f)
+        Matrix.setLookAtM(viewMatrix, 0, -2.6f, 0f, -3f, 0f, 0f, 0f, 0f, 1.0f, 0.0f)
 
         // This projection matrix is applied to object coordinates in onDrawFrame()
         // We are using an orthographic projection which is suitable for 2D rendering.

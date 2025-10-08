@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import android.widget.TextView
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -23,6 +24,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var glSurfaceView: GLSurfaceView
     private lateinit var frameRenderer: ProcessedFrameRenderer
+    private lateinit var fpsTextView: TextView
     private var frameCount = 0
     private var lastFpsTimestamp = System.currentTimeMillis()
 
@@ -32,6 +34,7 @@ class MainActivity : AppCompatActivity() {
 
         previewView = findViewById(R.id.previewView)
         glSurfaceView = findViewById(R.id.glSurfaceView)
+        fpsTextView = findViewById(R.id.fpsTextView)
 
         // Initialize the GL renderer
         setupGL()
@@ -82,7 +85,12 @@ class MainActivity : AppCompatActivity() {
                         val currentTime = System.currentTimeMillis()
                         frameCount++
                         if (currentTime - lastFpsTimestamp >= 1000) {
-                            Log.d(TAG, "FPS: $frameCount")
+//                            Log.d(TAG, "FPS: $frameCount")
+                            val finalFrameCount = frameCount
+
+                            fpsTextView.post {
+                                fpsTextView.text = "FPS: $finalFrameCount"
+                            }
                             frameCount = 0
                             lastFpsTimestamp = currentTime
                         }
