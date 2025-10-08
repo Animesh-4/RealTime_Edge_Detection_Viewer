@@ -21,6 +21,7 @@ Java_com_brokentrail_edgedetectionviewer_NativeLib_processFrame(
         jint width,
         jint height,
         jint rotationDegrees,
+        jint mode,
         jbyteArray output_bytes) {
 
     jbyteArray y_byte_array = (jbyteArray) env->GetObjectArrayElement(yuv_bytes, 0);
@@ -32,8 +33,6 @@ Java_com_brokentrail_edgedetectionviewer_NativeLib_processFrame(
     cv::Mat gray_mat_cropped = gray_mat(cv::Rect(0, 0, width, height));
 
 
-    // --- START: NEW ROTATION LOGIC ---
-    // Create a new matrix to hold the rotated image.
     cv::Mat rotated_mat;
     switch (rotationDegrees) {
         case 90:
@@ -46,21 +45,29 @@ Java_com_brokentrail_edgedetectionviewer_NativeLib_processFrame(
             cv::rotate(gray_mat_cropped, rotated_mat, cv::ROTATE_90_COUNTERCLOCKWISE);
             break;
         default:
-            // No rotation needed, just use the cropped matrix.
             rotated_mat = gray_mat_cropped;
             break;
     }
-    // --- END: NEW ROTATION LOGIC ---
 
+    cv::Mat processed_mat;
 
-    cv::Mat edges_mat;
-    cv::Canny(rotated_mat, edges_mat, 50, 150);
+    switch (mode) {
+        case 0: // Canny Edges
+            cv::Canny(rotated_mat, processed_mat, 50, 150);
+            break;
+        case 1: // Grayscale
+            processed_mat = rotated_mat;
+            break;
+        default: // Default to grayscale
+            processed_mat = rotated_mat;
+            break;
+    }
 
 
     jbyte* output_ptr = env->GetByteArrayElements(output_bytes, nullptr);
-    cv::Mat output_mat(edges_mat.rows, edges_mat.cols, CV_8UC1, output_ptr);
+    cv::Mat output_mat(processed_mat.rows, processed_mat.cols, CV_8UC1, output_ptr);
 
-    edges_mat.copyTo(output_mat);
+    processed_mat.copyTo(output_mat);
 
 
     env->ReleaseByteArrayElements(y_byte_array, y_ptr, JNI_ABORT);

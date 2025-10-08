@@ -5,9 +5,11 @@ import android.content.pm.PackageManager
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.util.Log
+import android.view.View
+import android.widget.Button
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import android.widget.TextView
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -25,8 +27,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var glSurfaceView: GLSurfaceView
     private lateinit var frameRenderer: ProcessedFrameRenderer
     private lateinit var fpsTextView: TextView
+
     private var frameCount = 0
     private var lastFpsTimestamp = System.currentTimeMillis()
+
+    private var currentMode = MODE_EDGES_OVERLAY
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,8 +41,8 @@ class MainActivity : AppCompatActivity() {
         glSurfaceView = findViewById(R.id.glSurfaceView)
         fpsTextView = findViewById(R.id.fpsTextView)
 
-        // Initialize the GL renderer
         setupGL()
+        setupButtons()
 
         if (allPermissionsGranted()) {
             startCamera()
@@ -50,19 +55,27 @@ class MainActivity : AppCompatActivity() {
         cameraExecutor = Executors.newSingleThreadExecutor()
     }
 
-    private fun setupGL() {
-        glSurfaceView.setEGLContextClientVersion(2)
-        frameRenderer = ProcessedFrameRenderer(this)
-
-        // This line is the key fix. It places our GL surface on top.
-        glSurfaceView.setZOrderOnTop(true)
-
-        // These lines make the GL surface transparent.
-        glSurfaceView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
-        glSurfaceView.holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
-
-        glSurfaceView.setRenderer(frameRenderer)
-        glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+    private fun setupButtons() {
+        findViewById<Button>(R.id.btnEdges).setOnClickListener {
+            currentMode = MODE_EDGES_OVERLAY
+            glSurfaceView.visibility = View.VISIBLE
+            previewView.visibility = View.VISIBLE // Show camera
+        }
+        findViewById<Button>(R.id.btnEdgesBlack).setOnClickListener {
+            currentMode = MODE_EDGES_BLACK
+            glSurfaceView.visibility = View.VISIBLE
+            previewView.visibility = View.GONE // Hide camera
+        }
+        findViewById<Button>(R.id.btnGrayscale).setOnClickListener {
+            currentMode = MODE_GRAYSCALE
+            glSurfaceView.visibility = View.VISIBLE
+            previewView.visibility = View.GONE // Hide camera
+        }
+        findViewById<Button>(R.id.btnRaw).setOnClickListener {
+            currentMode = MODE_RAW
+            glSurfaceView.visibility = View.GONE
+            previewView.visibility = View.VISIBLE // Show camera
+        }
     }
 
     private fun startCamera() {
@@ -71,11 +84,9 @@ class MainActivity : AppCompatActivity() {
         cameraProviderFuture.addListener({
             val cameraProvider: ProcessCameraProvider = cameraProviderFuture.get()
 
-            val preview = Preview.Builder()
-                .build()
-                .also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
+            val preview = Preview.Builder().build().also {
+                it.setSurfaceProvider(previewView.surfaceProvider)
+            }
 
             val imageAnalyzer = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
@@ -85,51 +96,36 @@ class MainActivity : AppCompatActivity() {
                         val currentTime = System.currentTimeMillis()
                         frameCount++
                         if (currentTime - lastFpsTimestamp >= 1000) {
-//                            Log.d(TAG, "FPS: $frameCount")
                             val finalFrameCount = frameCount
-
-                            fpsTextView.post {
-                                fpsTextView.text = "FPS: $finalFrameCount"
-                            }
+                            fpsTextView.post { fpsTextView.text = "FPS: $finalFrameCount" }
                             frameCount = 0
                             lastFpsTimestamp = currentTime
                         }
-                        // Get the YUV planes and their strides from the camera image.
-                        val yPlane = imageProxy.planes[0]
-                        val uPlane = imageProxy.planes[1]
-                        val vPlane = imageProxy.planes[2]
-                        val yuvBytes = arrayOf(
-                            yPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } },
-                            uPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } },
-                            vPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } }
-                        )
-                        val yuvStrides = intArrayOf(yPlane.rowStride, uPlane.rowStride, vPlane.rowStride)
 
-                        // Get the rotation of the image.
-                        val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+                        if (currentMode != MODE_RAW) {
+                            val yPlane = imageProxy.planes[0]
+                            val uPlane = imageProxy.planes[1]
+                            val vPlane = imageProxy.planes[2]
+                            val yuvBytes = arrayOf(
+                                yPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } },
+                                uPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } },
+                                vPlane.buffer.let { b -> ByteArray(b.remaining()).also { b.get(it) } }
+                            )
+                            val yuvStrides = intArrayOf(yPlane.rowStride, uPlane.rowStride, vPlane.rowStride)
+                            val rotationDegrees = imageProxy.imageInfo.rotationDegrees
+                            val rotatedWidth = if (rotationDegrees == 90 || rotationDegrees == 270) imageProxy.height else imageProxy.width
+                            val rotatedHeight = if (rotationDegrees == 90 || rotationDegrees == 270) imageProxy.width else imageProxy.height
+                            val outputBuffer = ByteArray(rotatedWidth * rotatedHeight)
 
-                        // Calculate the final dimensions after rotation.
-                        val rotatedWidth = if (rotationDegrees == 90 || rotationDegrees == 270) imageProxy.height else imageProxy.width
-                        val rotatedHeight = if (rotationDegrees == 90 || rotationDegrees == 270) imageProxy.width else imageProxy.height
+                            val modeToProcess = if (currentMode == MODE_EDGES_BLACK) MODE_EDGES_OVERLAY else currentMode
+                            NativeLib.processFrame(
+                                yuvBytes, yuvStrides, imageProxy.width, imageProxy.height, rotationDegrees, modeToProcess, outputBuffer
+                            )
 
-                        // Create the output buffer with the correct rotated size.
-                        val outputBuffer = ByteArray(rotatedWidth * rotatedHeight)
+                            frameRenderer.updateFrame(outputBuffer, rotatedWidth, rotatedHeight)
+                            glSurfaceView.requestRender()
+                        }
 
-                        // Call our C++ function to process the frame.
-                        NativeLib.processFrame(
-                            yuvBytes,
-                            yuvStrides,
-                            imageProxy.width,
-                            imageProxy.height,
-                            rotationDegrees,
-                            outputBuffer
-                        )
-
-                        // Update the OpenGL renderer with the processed data and the correct rotated dimensions.
-                        frameRenderer.updateFrame(outputBuffer, rotatedWidth, rotatedHeight)
-                        glSurfaceView.requestRender()
-
-                        // IMPORTANT: Close the imageProxy to allow the next frame to be processed.
                         imageProxy.close()
                     }
                 }
@@ -146,6 +142,16 @@ class MainActivity : AppCompatActivity() {
             }
 
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun setupGL() {
+        glSurfaceView.setEGLContextClientVersion(2)
+        frameRenderer = ProcessedFrameRenderer(this)
+        glSurfaceView.setZOrderOnTop(true)
+        glSurfaceView.setEGLConfigChooser(8, 8, 8, 8, 16, 0)
+        glSurfaceView.holder.setFormat(android.graphics.PixelFormat.RGBA_8888)
+        glSurfaceView.setRenderer(frameRenderer)
+        glSurfaceView.renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
     }
 
     override fun onDestroy() {
@@ -177,5 +183,11 @@ class MainActivity : AppCompatActivity() {
         private const val TAG = "EdgeDetectionViewer"
         private const val REQUEST_CODE_PERMISSIONS = 10
         private val REQUIRED_PERMISSIONS = arrayOf(Manifest.permission.CAMERA)
+
+        // Mode constants
+        private const val MODE_EDGES_OVERLAY = 0
+        private const val MODE_GRAYSCALE = 1
+        private const val MODE_RAW = 2
+        private const val MODE_EDGES_BLACK = 3 // New mode
     }
 }
