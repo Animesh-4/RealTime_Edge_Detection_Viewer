@@ -16,7 +16,6 @@ document.addEventListener('DOMContentLoaded', () => {
     if (statsOverlay) {
         // Set the text content for the stats overlay.
         const resolution = "1280x720";
-        const fps = "30 FPS (Sample)";
-        statsOverlay.innerText = `Resolution: ${resolution}\n${fps}`;
+        statsOverlay.innerText = `Resolution: ${resolution}`;
     }
 });
