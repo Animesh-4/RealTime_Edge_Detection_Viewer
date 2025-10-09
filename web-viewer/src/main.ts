@@ -10,7 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (frameImage) {
         // Set the 'src' attribute of the image tag to our sample frame.
         // The path is relative to the index.html file.
-        frameImage.src = "assets/sample-frame.jpeg";
+        frameImage.src = "assets/sample-frame.png";
     }
 
     if (statsOverlay) {
